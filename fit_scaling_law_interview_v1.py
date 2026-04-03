@@ -305,10 +305,14 @@ def run_traditional(task, data, metric_key):
     avg_y = np.mean(y)
     min_y = np.min(y)
 
+    # Data-driven L₀ bounds: prevent degenerate solutions
+    L0_lower = max(0.5, min_y * 0.5)  # At least 50% below min observed
+    L0_upper = avg_y * 1.5  # Up to 150% of average
+
     p0 = [avg_y * 0.1, 0.35, avg_y * 0.1, 0.3, min_y * 0.9]
     bounds = (
-        [0, 0, 0, 0, 0],
-        [np.inf, 2.0, np.inf, 2.0, avg_y * 1.5]
+        [0, 0, 0, 0, L0_lower],
+        [np.inf, 2.0, np.inf, 2.0, L0_upper]
     )
 
     # Fit with CV and LOMO
