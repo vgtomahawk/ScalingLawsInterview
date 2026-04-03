@@ -341,6 +341,26 @@ def main():
     print("SCALING LAW FITTING - INTERVIEW VERSION")
     print("=" * 80)
     print("\nFitting: L(N, D) = A·N^(-α) + B·D^(-β) + L₀")
+    print("\nMETRIC DEFINITIONS:")
+    print("-" * 80)
+    print("ARE (Absolute Relative Error):")
+    print("  ARE = (1/n) Σ |y_true - y_pred| / y_true × 100%")
+    print("  Measures average % error. ARE < 5% is excellent.\n")
+
+    print("R² (Coefficient of Determination):")
+    print("  R² = 1 - (SS_res / SS_tot)")
+    print("  where SS_res = Σ(y_true - y_pred)², SS_tot = Σ(y_true - ȳ)²")
+    print("  R² = 1.0 is perfect fit, R² < 0 means worse than mean baseline.\n")
+
+    print("CV (K-Fold Cross-Validation):")
+    print("  Randomly splits data into K folds, trains on K-1, tests on 1.")
+    print("  Tests INTERPOLATION quality (within observed distribution).\n")
+
+    print("LOMO (Leave-One-Model-Out):")
+    print("  Holds out all data from one model size N, trains on rest.")
+    print("  Tests EXTRAPOLATION quality (to unseen model scales).")
+    print("  Gap: |CV R² - LOMO R²| indicates universality breakdown.\n")
+    print("=" * 80)
     print()
 
     # Load data - try local data/ folder first, then fallback to ~/Downloads
@@ -374,6 +394,7 @@ def main():
     print("-" * 80)
 
     results = {}
+    failed = []
 
     # Fit each benchmark
     for task, entries in sorted(data.items()):
@@ -384,6 +405,7 @@ def main():
 
             if popt is None:
                 print(f"{task:<20} | FAILED (insufficient data)")
+                failed.append((task, "insufficient data"))
                 continue
 
             A, alpha, B, beta, L0 = popt
@@ -395,11 +417,15 @@ def main():
                 'popt': popt,
                 'overall_are': overall_are,
                 'cv_r2': cv_r2,
-                'lomo_r2': lomo_r2
+                'lomo_r2': lomo_r2,
+                'cv_are': cv_are,
+                'lomo_are': lomo_are
             }
 
         except Exception as e:
-            print(f"{task:<20} | FAILED: {str(e)}")
+            error_msg = str(e).split(':')[0] if ':' in str(e) else str(e)
+            print(f"{task:<20} | FAILED ({error_msg[:50]})")
+            failed.append((task, error_msg[:50]))
 
     print("=" * 80)
 
@@ -415,7 +441,42 @@ def main():
         print(f"{task:<20} | {A:<10.4f} | {alpha:<8.4f} | {B:<10.4f} | {beta:<8.4f} | {L0:<8.4f}")
 
     print("=" * 80)
+
+    # Summary
+    print("\n" + "=" * 80)
+    print("SUMMARY")
+    print("=" * 80)
+    print(f"\n✓ Successfully fitted: {len(results)} benchmarks")
+    print(f"  {', '.join(sorted(results.keys()))}")
+
+    if failed:
+        print(f"\n✗ Failed to fit: {len(failed)} benchmarks")
+        for task, reason in failed:
+            print(f"  - {task}: {reason}")
+
+    # Identify benchmarks with large LOMO gaps (extrapolation issues)
+    print("\n" + "-" * 80)
+    print("EXTRAPOLATION QUALITY CHECK:")
+    print("-" * 80)
+    risky = []
+    for task, res in sorted(results.items()):
+        gap = res['cv_r2'] - res['lomo_r2']
+        if gap > 0.15:  # Large gap = poor extrapolation
+            risky.append((task, gap, res['cv_r2'], res['lomo_r2']))
+
+    if risky:
+        print("⚠️  Large CV-LOMO gaps (risky for production extrapolation):")
+        for task, gap, cv_r2, lomo_r2 in risky:
+            print(f"  {task:<20} | Gap: {gap:.3f} | CV R²: {cv_r2:.4f} → LOMO R²: {lomo_r2:.4f}")
+        print("\n  → These benchmarks may not extrapolate reliably to larger models.")
+    else:
+        print("✓ All benchmarks show good extrapolation (CV-LOMO gap < 0.15)")
+
+    print("=" * 80)
     print("\n✓ Fitting complete!")
+    print("\nNOTE: Data from real experiments (~/Downloads/ScalingFilesMar28)")
+    print("      Model sizes: 30M, 136M, 233M, 728M, 1B, 3B")
+    print("      Training ratios: 1x, 3x, 5x, 10x, 20x, 50x, 100x")
 
     return results
 
